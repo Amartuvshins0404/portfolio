@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, Calendar, Clock } from "lucide-react";
 import {
   directusAssetUrl,
+  directusVideoUrl,
   fetchBlogSettings,
   fetchPostBySlug,
   fetchPostSlugs,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/directus";
 import { getProfile } from "@/lib/cms";
 import MdcRenderer from "@/components/mdc/MdcRenderer";
+import PostCoverMedia from "@/components/post-cover-media";
 
 const SITE_URL = "https://amartuvshin.com";
 
@@ -46,7 +48,13 @@ export async function generateMetadata({
       robots: { index: false, follow: false },
     };
   }
-  const cover = directusAssetUrl(post.cover_image, { width: 1200, height: 630, fit: "cover", quality: 82 });
+  const cover = directusAssetUrl(post.cover_image, {
+    width: 1200,
+    height: 630,
+    fit: "cover",
+    quality: 82,
+  });
+  const video = directusVideoUrl(post.cover_video);
   return {
     title: { absolute: post.title },
     description: post.excerpt ?? undefined,
@@ -65,7 +73,12 @@ export async function generateMetadata({
       modifiedTime: post.date_updated ?? undefined,
       authors: ["Amartuvshin Surenjav"],
       tags: post.tags ?? undefined,
-      images: cover ? [{ url: cover, width: 1200, height: 630, alt: post.title }] : undefined,
+      images: cover
+        ? [{ url: cover, width: 1200, height: 630, alt: post.title }]
+        : undefined,
+      videos: video
+        ? [{ url: video, width: 1280, height: 720, type: "video/mp4" }]
+        : undefined,
     },
     twitter: {
       card: "summary_large_image",
@@ -106,7 +119,17 @@ export default async function BlogPostPage({
   const minReadSuffix = settings?.min_read_suffix ?? "min read";
   const relatedLabel = settings?.related_label ?? "Related articles";
 
-  const cover = directusAssetUrl(post.cover_image, { width: 1800, quality: 88 });
+  const coverImageUrl = directusAssetUrl(post.cover_image, {
+    width: 1800,
+    quality: 88,
+  });
+  const coverVideoUrl = directusVideoUrl(post.cover_video);
+  const ogCover = directusAssetUrl(post.cover_image, {
+    width: 1200,
+    height: 630,
+    fit: "cover",
+    quality: 82,
+  });
 
   const articleJsonLd = {
     "@context": "https://schema.org",
@@ -114,7 +137,18 @@ export default async function BlogPostPage({
     inLanguage: "en",
     headline: post.title,
     description: post.excerpt ?? undefined,
-    image: cover ? [cover] : undefined,
+    image: ogCover ? [ogCover] : coverImageUrl ? [coverImageUrl] : undefined,
+    video: coverVideoUrl
+      ? {
+          "@type": "VideoObject",
+          name: post.title,
+          description: post.excerpt ?? undefined,
+          contentUrl: coverVideoUrl,
+          embedUrl: coverVideoUrl,
+          thumbnailUrl: ogCover ?? coverImageUrl ?? undefined,
+          uploadDate: post.published_at ?? post.date_created,
+        }
+      : undefined,
     datePublished: post.published_at ?? post.date_created,
     dateModified: post.date_updated ?? post.published_at ?? post.date_created,
     mainEntityOfPage: { "@type": "WebPage", "@id": `${SITE_URL}/blog/${post.slug}` },
@@ -225,17 +259,16 @@ export default async function BlogPostPage({
             ) : null}
           </header>
 
-          {cover ? (
-            <div className="relative aspect-video overflow-hidden rounded-2xl border border-border/40 bg-muted/20 mb-10 md:mb-16">
-              <Image
-                src={cover}
-                alt={post.title}
-                fill
-                sizes="(max-width: 1024px) 100vw, 768px"
-                priority
-                className="object-cover"
-              />
-            </div>
+          {coverVideoUrl || coverImageUrl ? (
+            <PostCoverMedia
+              title={post.title}
+              imageUrl={coverImageUrl}
+              videoUrl={coverVideoUrl}
+              variant="detail"
+              priority
+              className="mb-10 md:mb-16"
+              sizes="(max-width: 1024px) 100vw, 768px"
+            />
           ) : null}
 
           <MdcRenderer content={post.content ?? ""} />
@@ -327,6 +360,7 @@ function RelatedSection({
 }
 
 function RelatedCard({ post }: { post: RelatedPostSummary }) {
+  // Prefer still poster for compact related thumbs; cover video plays on the detail page.
   const cover = directusAssetUrl(post.cover_image, {
     width: 600,
     height: 400,
