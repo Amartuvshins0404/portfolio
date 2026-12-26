@@ -16,6 +16,7 @@ export type RelatedPostSummary = {
   title: string;
   excerpt: string | null;
   cover_image: string | null;
+  cover_video: string | null;
   published_at: string | null;
   reading_time: number | null;
   type: { slug: string; label: string } | null;
@@ -29,6 +30,8 @@ export type Post = {
   excerpt: string | null;
   content: string | null;
   cover_image: string | null;
+  /** Optional Directus file UUID for cover/hero video. `cover_image` remains the poster / OG fallback. */
+  cover_video: string | null;
   published_at: string | null;
   tags: string[] | null;
   reading_time: number | null;
@@ -96,49 +99,92 @@ function protectedDirectusFetch<T>(path: string): Promise<T> {
   });
 }
 
+const RELATED_SUMMARY_FIELDS_BASE = [
+  "id",
+  "slug",
+  "title",
+  "excerpt",
+  "cover_image",
+  "published_at",
+  "reading_time",
+  "type.slug",
+  "type.label",
+] as const;
+
 const RELATED_SUMMARY_FIELDS = [
-  "id",
-  "slug",
-  "title",
-  "excerpt",
-  "cover_image",
-  "published_at",
-  "reading_time",
-  "type.slug",
-  "type.label",
-];
+  ...RELATED_SUMMARY_FIELDS_BASE,
+  "cover_video",
+] as const;
 
-const POST_FIELDS = [
-  "id",
-  "status",
-  "title",
-  "slug",
-  "excerpt",
-  "content",
-  "cover_image",
-  "published_at",
-  "tags",
-  "reading_time",
-  "date_created",
-  "date_updated",
-  "type.id",
-  "type.slug",
-  "type.label",
-  ...RELATED_SUMMARY_FIELDS.map(
-    (f) => `related_posts.related_posts_id.${f}`,
-  ),
-].join(",");
+function buildPostFields(includeCoverVideo: boolean): string {
+  const related = includeCoverVideo
+    ? RELATED_SUMMARY_FIELDS
+    : RELATED_SUMMARY_FIELDS_BASE;
+  return [
+    "id",
+    "status",
+    "title",
+    "slug",
+    "excerpt",
+    "content",
+    "cover_image",
+    ...(includeCoverVideo ? (["cover_video"] as const) : []),
+    "published_at",
+    "tags",
+    "reading_time",
+    "date_created",
+    "date_updated",
+    "type.id",
+    "type.slug",
+    "type.label",
+    ...related.map((f) => `related_posts.related_posts_id.${f}`),
+  ].join(",");
+}
 
-export async function fetchPosts(typeSlug?: string): Promise<Post[]> {
+const POST_FIELDS = buildPostFields(true);
+const POST_FIELDS_LEGACY = buildPostFields(false);
+
+function isMissingCoverVideoError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /cover_video/i.test(message);
+}
+
+function normalizePost<T extends { cover_video?: string | null }>(post: T): T & {
+  cover_video: string | null;
+} {
+  return { ...post, cover_video: post.cover_video ?? null };
+}
+
+function normalizeRelated(
+  post: RelatedPostSummary | (Omit<RelatedPostSummary, "cover_video"> & { cover_video?: string | null }),
+): RelatedPostSummary {
+  return { ...post, cover_video: post.cover_video ?? null };
+}
+
+async function fetchPostsWithFields(
+  fields: string,
+  typeSlug?: string,
+): Promise<Post[]> {
   const params = new URLSearchParams();
-  params.set("fields", POST_FIELDS);
+  params.set("fields", fields);
   params.append("filter[status][_eq]", "published");
   if (typeSlug) {
     params.append("filter[type][slug][_eq]", typeSlug);
   }
   params.set("sort", "-published_at,-date_created");
   params.set("limit", "100");
-  return directusFetch<Post[]>(`/items/posts?${params.toString()}`);
+  const data = await directusFetch<Post[]>(`/items/posts?${params.toString()}`);
+  return data.map(normalizePost);
+}
+
+export async function fetchPosts(typeSlug?: string): Promise<Post[]> {
+  try {
+    return await fetchPostsWithFields(POST_FIELDS, typeSlug);
+  } catch (err) {
+    if (!isMissingCoverVideoError(err)) throw err;
+    // Field not yet created in Directus — stay compatible until the migration runs.
+    return fetchPostsWithFields(POST_FIELDS_LEGACY, typeSlug);
+  }
 }
 
 export async function fetchPostSlugs(): Promise<{ slug: string }[]> {
@@ -148,13 +194,21 @@ export async function fetchPostSlugs(): Promise<{ slug: string }[]> {
 }
 
 export async function fetchPostBySlug(slug: string): Promise<Post | null> {
-  const params = new URLSearchParams();
-  params.set("fields", POST_FIELDS);
-  params.append("filter[status][_eq]", "published");
-  params.append("filter[slug][_eq]", slug);
-  params.set("limit", "1");
-  const data = await directusFetch<Post[]>(`/items/posts?${params.toString()}`);
-  return data[0] ?? null;
+  const load = async (fields: string) => {
+    const params = new URLSearchParams();
+    params.set("fields", fields);
+    params.append("filter[status][_eq]", "published");
+    params.append("filter[slug][_eq]", slug);
+    params.set("limit", "1");
+    const data = await directusFetch<Post[]>(`/items/posts?${params.toString()}`);
+    return data[0] ? normalizePost(data[0]) : null;
+  };
+  try {
+    return await load(POST_FIELDS);
+  } catch (err) {
+    if (!isMissingCoverVideoError(err)) throw err;
+    return load(POST_FIELDS_LEGACY);
+  }
 }
 
 export async function fetchContentTypes(): Promise<ContentType[]> {
@@ -185,10 +239,11 @@ const BLOG_SETTINGS_FIELDS = [
   "related_label",
 ].join(",");
 
-export async function fetchBacklinks(
+async function fetchBacklinksWithFields(
   postId: number,
+  relatedFields: readonly string[],
 ): Promise<RelatedPostSummary[]> {
-  const fields = RELATED_SUMMARY_FIELDS.map((f) => `posts_id.${f}`).join(",");
+  const fields = relatedFields.map((f) => `posts_id.${f}`).join(",");
   const params = new URLSearchParams();
   params.set("fields", fields);
   params.append("filter[related_posts_id][_eq]", String(postId));
@@ -198,7 +253,19 @@ export async function fetchBacklinks(
   >(`/items/posts_related_posts?${params.toString()}`);
   return rows
     .map((r) => r.posts_id)
-    .filter((p): p is RelatedPostSummary => p !== null);
+    .filter((p): p is RelatedPostSummary => p !== null)
+    .map(normalizeRelated);
+}
+
+export async function fetchBacklinks(
+  postId: number,
+): Promise<RelatedPostSummary[]> {
+  try {
+    return await fetchBacklinksWithFields(postId, RELATED_SUMMARY_FIELDS);
+  } catch (err) {
+    if (!isMissingCoverVideoError(err)) throw err;
+    return fetchBacklinksWithFields(postId, RELATED_SUMMARY_FIELDS_BASE);
+  }
 }
 
 export async function fetchRelatedPosts(
@@ -206,7 +273,8 @@ export async function fetchRelatedPosts(
 ): Promise<RelatedPostSummary[]> {
   const forward = (post.related_posts ?? [])
     .map((r) => r.related_posts_id)
-    .filter((p): p is RelatedPostSummary => p !== null);
+    .filter((p): p is RelatedPostSummary => p !== null)
+    .map(normalizeRelated);
   const backward = await fetchBacklinks(post.id).catch(() => []);
   const map = new Map<number, RelatedPostSummary>();
   for (const p of forward) map.set(p.id, p);
@@ -578,6 +646,14 @@ export function directusAssetUrl(
   if (opts?.quality) params.set("quality", String(opts.quality));
   const qs = params.toString();
   return `${DIRECTUS_URL}/assets/${id}${qs ? `?${qs}` : ""}`;
+}
+
+/** Stream URL for a Directus file (video, etc.). No image transform params. */
+export function directusVideoUrl(
+  id: string | null | undefined,
+): string | null {
+  if (!id) return null;
+  return `${DIRECTUS_URL}/assets/${id}`;
 }
 
 export function directusOrigin(): string {

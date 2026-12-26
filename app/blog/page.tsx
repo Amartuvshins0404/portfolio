@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { Calendar, Clock } from "lucide-react";
 import { Reveal } from "@/components/portfolio-motion";
+import PostCoverMedia from "@/components/post-cover-media";
 import {
   directusAssetUrl,
+  directusVideoUrl,
   fetchBlogSettings,
   fetchContentTypes,
   fetchPosts,
@@ -264,6 +265,7 @@ function PostCard({
     fit: "cover",
     quality: 80,
   });
+  const video = directusVideoUrl(post.cover_video);
   return (
     <Reveal delay={Math.min(index, 6) * 0.06} className="h-full">
       <Link
@@ -271,16 +273,14 @@ function PostCard({
         className="group block h-full rounded-2xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         <article className="tile-surface flex h-full flex-col overflow-hidden transition-colors group-hover:border-primary/40">
-          {cover ? (
-            <div className="relative aspect-video overflow-hidden bg-muted/20">
-              <Image
-                src={cover}
-                alt={post.title}
-                fill
-                sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
-              />
-            </div>
+          {video || cover ? (
+            <PostCoverMedia
+              title={post.title}
+              imageUrl={cover}
+              videoUrl={video}
+              variant="card"
+              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+            />
           ) : null}
           <div className="flex flex-1 flex-col space-y-3 p-5">
             <PostMeta post={post} minReadSuffix={minReadSuffix} />

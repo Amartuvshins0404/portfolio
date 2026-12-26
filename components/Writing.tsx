@@ -1,9 +1,10 @@
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Calendar, Clock } from "lucide-react";
 import { Reveal } from "@/components/portfolio-motion";
+import PostCoverMedia from "@/components/post-cover-media";
 import {
   directusAssetUrl,
+  directusVideoUrl,
   fetchBlogSettings,
   fetchPosts,
   type Post,
@@ -73,6 +74,7 @@ function WritingCard({ post }: { post: Post }) {
     fit: "cover",
     quality: 80,
   });
+  const video = directusVideoUrl(post.cover_video);
 
   return (
     <Link
@@ -80,16 +82,14 @@ function WritingCard({ post }: { post: Post }) {
       className="group block rounded-2xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       <article className="tile-surface flex h-full flex-col overflow-hidden transition-colors group-hover:border-primary/40">
-        {cover ? (
-          <div className="relative aspect-video overflow-hidden bg-muted/20">
-            <Image
-              src={cover}
-              alt={post.title}
-              fill
-              sizes="(max-width: 768px) 100vw, 33vw"
-              className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
-            />
-          </div>
+        {video || cover ? (
+          <PostCoverMedia
+            title={post.title}
+            imageUrl={cover}
+            videoUrl={video}
+            variant="card"
+            sizes="(max-width: 768px) 100vw, 33vw"
+          />
         ) : null}
         <div className="flex flex-1 flex-col space-y-3 p-5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono uppercase tracking-[0.16em] text-muted-foreground">

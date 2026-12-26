@@ -6,7 +6,7 @@ import rehypeRaw from "rehype-raw";
 import rehypeSlug from "rehype-slug";
 import { Info, AlertTriangle, CheckCircle2, XCircle, Sparkles, Quote } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { directusAssetUrl, directusOrigin } from "@/lib/directus";
+import { directusAssetUrl, directusOrigin, directusVideoUrl } from "@/lib/directus";
 
 type Props = { content: string };
 
@@ -220,11 +220,64 @@ function ImageBlock({ src, alt, caption, width, height }: { src?: string; alt?: 
   );
 }
 
+function VideoBlock({
+  src,
+  poster,
+  caption,
+  title,
+}: {
+  src?: string;
+  poster?: string;
+  caption?: string;
+  title?: string;
+}) {
+  if (!src) return null;
+  const resolved = resolveVideoSrc(src);
+  const posterUrl = poster ? resolveImageSrc(poster) : undefined;
+  const label = title ?? caption ?? "Embedded video";
+  return (
+    <figure className="not-prose my-8">
+      <div className="overflow-hidden rounded-2xl border border-border/40 bg-muted/20">
+        <video
+          src={resolved}
+          poster={posterUrl}
+          controls
+          playsInline
+          preload="metadata"
+          aria-label={label}
+          className="aspect-video h-auto w-full bg-black object-contain"
+        >
+          {posterUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- fallback inside <video>
+            <img src={posterUrl} alt={label} />
+          ) : null}
+        </video>
+      </div>
+      {caption ? (
+        <figcaption className="mt-3 text-center text-sm text-muted-foreground">
+          {caption}
+        </figcaption>
+      ) : null}
+    </figure>
+  );
+}
+
 function resolveImageSrc(src: string): string {
   if (/^https?:\/\//.test(src)) return src;
   // Looks like a Directus asset UUID
   if (/^[0-9a-f-]{36}$/i.test(src)) {
     return directusAssetUrl(src, { width: 1600, quality: 85 }) ?? src;
+  }
+  if (src.startsWith("/assets/")) {
+    return `${directusOrigin()}${src}`;
+  }
+  return src;
+}
+
+function resolveVideoSrc(src: string): string {
+  if (/^https?:\/\//.test(src)) return src;
+  if (/^[0-9a-f-]{36}$/i.test(src)) {
+    return directusVideoUrl(src) ?? src;
   }
   if (src.startsWith("/assets/")) {
     return `${directusOrigin()}${src}`;
@@ -354,6 +407,16 @@ export default function MdcRenderer({ content }: Props) {
                 caption={seg.props.caption}
                 width={seg.props.width}
                 height={seg.props.height}
+              />
+            );
+          case "video":
+            return (
+              <VideoBlock
+                key={i}
+                src={seg.props.src}
+                poster={seg.props.poster}
+                caption={seg.props.caption}
+                title={seg.props.title}
               />
             );
           default:
